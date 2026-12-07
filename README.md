@@ -187,7 +187,7 @@ alt="Mihaela Koseva (Михаела Косева) • Sofia University (Софи
 
 
 
-# 👁️ COMPUTER VISION
+# 👁️ 𝗖𝗢𝗠𝗣𝗨𝗧𝗘𝗥 𝗩𝗜𝗦𝗜𝗢𝗡 𝗟𝗔𝗕
 
 A collection of implementations and experiments exploring **classical and modern computer vision** — from image processing and geometric vision to deep learning and attention-based architectures.
 
