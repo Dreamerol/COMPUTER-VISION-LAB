@@ -59,12 +59,12 @@ def imagePyramid(image, kernel):
     return imagePyramid(new_one, kernel)
     # return new_one
     
-image = plt.imread("/home/users/mms00747/Firefox_wallpaper.png")
+image = plt.imread("image.png")
 image = image[:256, :256, :3]
 
 plt.imshow(image)
 # print(imagePyramid(image, Gaussian_filter))
 
 import torch
-model = torch.load("/home/users/mms00747/train_data/isx3218_2f_0_high/210.pt", weights_only=False)
+model = torch.load("model.pt", weights_only=False)
 print(model)
