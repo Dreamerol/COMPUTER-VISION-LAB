@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch
 import matplotlib.pyplot as plt
 
-image = plt.imread("/home/users/mms00747/Downloads/test.png")
+image = plt.imread("image.png")
 
 hyperparameters = {
     'patch_size' : 4,
