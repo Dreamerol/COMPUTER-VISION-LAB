@@ -53,39 +53,51 @@ class DepthNet(nn.Module):
         out = torch.cat([self.upi2(out), out1], dim=1)
         out = self.conv4(out)
         return out
-image = plt.imshow("")
-model = DepthNet()
-t = torch.randn([1, 3, 256, 256])
-out = model(t)[0]
-out = torch.cat(out, image)
-
-print(out.shape)
-
 # SECOND STAGE
 def get3dpoints(depth_matrix, K):
     fx, fy, cx, cy = K
-    x, y = depth_matrix.shape
+    # depth_matrix is 4 x H x W -> depth, R, G, B
+    _, x, y = depth_matrix.shape
     # X, Y, Z, R, G, B
     points = [((u - cx)*depth_matrix[0][u][v]/fx ,(v - cy)*depth_matrix[0][u][v]/fy ,depth_matrix[0][u][v], depth_matrix[1][u][v], depth_matrix[2][u][v], depth_matrix[3][u][v]) for u in range(x) for v in range(y)]
     return points
 
 
 def transformation(R, T, points):
-    transformed_points = [R @ point[0:4] + T for point in points]
-    rgbs = [point[4:7] for point in points]
+    transformed_points = [R @ np.array(point[0:3]) + T for point in points]
+    rgbs = [point[3:6] for point in points]
     return transformed_points, rgbs
 
 def map_pixel_coords(points, K):
-    cx, cy, fx, fy  = K
+    fx, fy, cx, cy = K # the same order as in get3dpoints
     uvs = [(point[0]/point[2]*fx + cx, point[1]/point[2]*fy + cy) for point in points]
     return uvs
 
 
 def drawPic(uvs, rgbs):
     image = np.zeros([256, 256, 3])
-    for uv in uvs:
-        image[uv[0]][uv[1]] = rgbs[[uv[0]]][uv[1]]
+    for uv, rgb in zip(uvs, rgbs):
+        u, v = int(round(uv[0])), int(round(uv[1]))
+        # some points go outside of the new picture
+        if 0 <= u < 256 and 0 <= v < 256:
+            image[u][v] = rgb
     plt.imshow(image)
     return image
+
+
+if __name__ == "__main__":
+    image = torch.rand([3, 256, 256]) # an example picture with values between 0 and 1
+    model = DepthNet()
+    with torch.no_grad():
+        # the model is not trained yet, so we only keep the depth positive
+        depth = torch.abs(model(image[None])[0]) + 1
+    out = torch.cat([depth, image], dim=0) # depth, R, G, B
+    print(out.shape)
+
+    K = (200, 200, 128, 128)
+    points = get3dpoints(out.numpy(), K)
+    moved, rgbs = transformation(np.eye(3), np.array([0.05, 0, 0]), points)
+    drawPic(map_pixel_coords(moved, K), rgbs)
+    plt.show()
 
 

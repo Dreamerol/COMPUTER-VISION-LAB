@@ -16,20 +16,17 @@ def upscale_image(image):
 
     for i in range(2*h):
         for j in range(2*w):
+            ii, ji = i//2, j//2
+            # the last row/column has no next one, so we take the same one again
+            i_next, j_next = min(ii + 1, h - 1), min(ji + 1, w - 1)
             if i % 2 == 0 and j % 2 == 0:
-                new_image[i][j] = image[i/2][j/2]
+                new_image[i][j] = image[ii][ji]
             elif i % 2 == 0:
-                ji = np.floor(j/2)
-                new_image[i][j] = (image[i/2][ji] + image[i/2][ji + 1])/2
+                new_image[i][j] = (image[ii][ji] + image[ii][j_next])/2
             elif j % 2 == 0:
-                ii = np.floor(i/2)
-                new_image[i][j] = (image[ii][j/2] + image[ii + 1][j/2])/2
-
-    for i in range(2*h):
-        for j in range(2*w):
-            if i % 2 == 1 and j % 2 == 0:
-                new_image[i][j] = (new_image[i+1][j] + new_image[i-1][j] + new_image[i][j-1] + new_image[i][j+1]) /4
-            
+                new_image[i][j] = (image[ii][ji] + image[i_next][ji])/2
+            else:
+                new_image[i][j] = (image[ii][ji] + image[ii][j_next] + image[i_next][ji] + image[i_next][j_next])/4
 
     return new_image
 
@@ -80,26 +77,33 @@ def warp(frame, vectors):
     new_frame = np.zeros([h, w, c])
     for i in range(h):
         for j in range(w):
-            mx, my = vectors[i][j]
+            # the vector tells how far the pixel has moved, so we start from its own place i, j
+            # and we stay inside of the frame
+            mx = np.clip(i + vectors[i][j][0], 0, h - 1)
+            my = np.clip(j + vectors[i][j][1], 0, w - 1)
 
             mxH  = int(np.floor(mx))
             myH = int(np.floor(my))
+            mxN = min(mxH + 1, h - 1)
+            myN = min(myH + 1, w - 1)
 
             x_offset = mx - mxH
             y_offset = my - myH
 
-            new_frame[i][j] = frame[mxH-1][myH]*(1 - x_offset) + frame[mxH+1][myH]*x_offset +  frame[mxH][myH - 1]*(1 - y_offset) + frame[mxH][myH+1]*y_offset
+            # the four weights have sum 1
+            new_frame[i][j] = (frame[mxH][myH]*(1 - x_offset)*(1 - y_offset) + frame[mxN][myH]*x_offset*(1 - y_offset)
+                               + frame[mxH][myN]*(1 - x_offset)*y_offset + frame[mxN][myN]*x_offset*y_offset)
     return new_frame
 
 # Subnet - we have Conv -> RELU -> ... to get more complex characteristics
 class Subnet(nn.Module):
     def __init__(self, channels):
         super().__init__()
-        self.conv1 = nn.Conv2d(channels[0], channels[1], kernel_size=3, padding=2)
+        self.conv1 = nn.Conv2d(channels[0], channels[1], kernel_size=3, padding=1)
         self.r1 = nn.ReLU()
-        self.conv2 = nn.Conv2d(channels[1], channels[2], kernel_size=3, padding=2)
+        self.conv2 = nn.Conv2d(channels[1], channels[2], kernel_size=3, padding=1)
         self.r2 = nn.ReLU()
-        self.conv3 = nn.Conv2d(channels[2], channels[3],kernel_size=3, padding=2)
+        self.conv3 = nn.Conv2d(channels[2], channels[3],kernel_size=3, padding=1)
 
 
     def forward(self, x):
@@ -119,7 +123,7 @@ this is very useful computer vision algorithm - if we want to predict the positi
 class sPyNet(nn.Module):
     def __init__(self, subNets : list[Subnet]):
         super().__init__()
-        self.models = subNets
+        self.models = nn.ModuleList(subNets)
 
     # pyramidFrame1,2 -> these are the image frames in different resolutions -> x2, x4.....
     
@@ -131,34 +135,48 @@ class sPyNet(nn.Module):
     comes the residual connection
     '''
 
-    def forward(self, frame1, frame2, pyramidFrame1, pyramidFrame2):
-        
+    # the frames are H x W x 3 and the flow is H x W x 2, but Conv2d wants 1 x channels x H x W
+    def predict(self, k, parts):
+        x = torch.cat(parts, dim=2).float()
+        out = self.models[k](x.permute(2, 0, 1)[None])
+        return out[0].permute(1, 2, 0)
+
+    # pyramidFrame1[0], pyramidFrame2[0] are the smallest frames, each next one is two times bigger
+    def forward(self, pyramidFrame1, pyramidFrame2):
+
         for k in range(len(self.models)):
             # Level 0 -> this is the base level with  the least resolution -> so we pass an empty optical map
             if k == 0:
-                h, w = frame1.shape
-                op = np.zeros([h,w])
-                x = torch.stack([frame1, frame2, op], dim=2)
-                prev_flow = self.subNet[0].forward(x)         
+                h, w, _ = pyramidFrame1[0].shape
+                interpolated_flow = torch.zeros([h, w, 2])
+                warped_image = pyramidFrame2[0]
 
             else:
                 # Here are - Level 1, 2,...
-                interpolated_flow = upsale_bilinear_optical_map(prev_flow) # then after going up with one resoluiton we need to upscale the previous flow map 
-                warped_image = warp(pyramidFrame2[k], interpolated_flow)
-                current = torch.cat(pyramidFrame1[k],warped_image, flow)
+                # the previous subnets are already trained, each level is trained alone, so we use detach
+                interpolated_flow = upsale_bilinear_optical_map(prev_flow.detach().numpy()).float() # then after going up with one resoluiton we need to upscale the previous flow map 
+                warped_image = torch.from_numpy(warp(pyramidFrame2[k].numpy(), interpolated_flow.numpy()))
 
-                '''
-                Here comes the interesting Residual connetcion -> it gets the previous optical flow map -> upscale it 
-                to get to the size of the new resulted one and finally it sums them -> so no vanishing gradient problem
-                and also the sPyNet keeps information from the previous subnets
-                '''
+            '''
+            Here comes the interesting Residual connetcion -> it gets the previous optical flow map -> upscale it 
+            to get to the size of the new resulted one and finally it sums them -> so no vanishing gradient problem
+            and also the sPyNet keeps information from the previous subnets
+            '''
 
-                flow = self.subNet[k].forward(current) # we get the optical map -> which is a matrix of motion vectors per each pixel
-                flow = flow + interpolated_flow 
-                prev_flow = flow
+            flow = self.predict(k, [pyramidFrame1[k], warped_image, interpolated_flow]) # we get the optical map -> which is a matrix of motion vectors per each pixel
+            flow = flow + interpolated_flow 
+            prev_flow = flow
 
-                # becuase of the inverted warping we want to compare the warped frame2 -> frame1 but warped 
-                # after inverse adding of the motion vectors -> so we compare tghe real fram1 from the pyramid with the real one
-                
+            # becuase of the inverted warping we want to compare the warped frame2 -> frame1 but warped 
+            # after inverse adding of the motion vectors -> so we compare tghe real fram1 from the pyramid with the real one
 
         return flow 
+
+
+if __name__ == "__main__":
+    # 8 channels -> frame1 (3), warped frame2 (3), flow (2)
+    net = sPyNet([Subnet([8, 16, 16, 2]) for _ in range(3)])
+    sizes = [16, 32, 64]
+    frames1 = [torch.rand([n, n, 3]) for n in sizes]
+    frames2 = [torch.rand([n, n, 3]) for n in sizes]
+    print(net(frames1, frames2).shape)

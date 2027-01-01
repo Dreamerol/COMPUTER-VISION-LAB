@@ -29,10 +29,7 @@ image_points = np.array([
     [166, 182],
     [216, 184]
 ])
-print(3)
 
-R_t = np.random.randn(3, 4)
-thita = np.random.randn(17)
 def callibration(thita):
     
     R_t = thita[0:12].reshape([3, 4])
@@ -58,8 +55,12 @@ def loss(thita, y):
     result = callibration(thita)
     return np.sum(np.sqrt(np.sum((result-y)**2, axis=1)))
 
-finali = minimize(loss, thita, image_points)
-print(finali.x)
+if __name__ == "__main__":
+    # with one random start the minimization often stops in a local minimum, so we try a few and keep the best
+    results = [minimize(loss, np.random.randn(17), image_points) for _ in range(10)]
+    finali = min(results, key=lambda r: r.fun)
+    print(finali.x)
+    print("Sum of the distances in pixels:", finali.fun)
 
 
 

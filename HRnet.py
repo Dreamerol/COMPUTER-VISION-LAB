@@ -30,7 +30,7 @@ class ConvBlock(nn.Module):
 class Branch(nn.Module):
     def __init__(self, num_blocks, size):
         super().__init__()
-        self.blocks = [ConvBlock() for num in range(num_blocks) ]
+        self.blocks = nn.ModuleList([ConvBlock() for num in range(num_blocks)]) # ModuleList - so the optimizer can see the weights
         self.size = size # this is the size of the resolution
         self.num_blocks = num_blocks
 
@@ -44,7 +44,7 @@ class HighResolutionNet(nn.Module):
     def __init__(self, blocks_count : list, sizes : list):
         super().__init__()
         self.blocks_count = blocks_count
-        self.branches = [Branch(num, size) for num, size in zip(blocks_count, sizes)]
+        self.branches = nn.ModuleList([Branch(num, size) for num, size in zip(blocks_count, sizes)])
 
     def forward(self, x):
         inputs = [F.interpolate(x, scale_factor=1/2**i, mode='bilinear') for i in range(len(self.branches))]
@@ -73,20 +73,21 @@ class HighResolutionNet(nn.Module):
                     continue
 
                 for idx1 in range(0, len(nums) - 1):
-                    for idx2 in range(1, len(nums)):
+                    for idx2 in range(idx1 + 1, len(nums)): # every pair once, a branch is not added to itself
                         c = self.branches[idx1].size / self.branches[idx2].size 
                         # we get the scale_factor if it is 2 times bigger idx1 from the idx2 - .size gets us the resolution
-                        inputs[idx1] += F.interpolate(inputs[idx2], scale_factor=c, mode='bilinear') # here we interpolate with the scale factor
-                        inputs[idx2] += F.interpolate(inputs[idx1], scale_factor=1/c, mode='bilinear')
+                        inputs[idx1] = inputs[idx1] + F.interpolate(inputs[idx2], scale_factor=c, mode='bilinear') # not += , because the backpropagation needs the old values; here we interpolate with the scale factor
+                        inputs[idx2] = inputs[idx2] + F.interpolate(inputs[idx1], scale_factor=1/c, mode='bilinear')
 
             diff -= 1 # we decrement the counter
         #finally we return the final overwritten inputs - these will be the final calculated results and sums from the other branches
         
         return inputs
 
-hr = HighResolutionNet([3, 2, 1], [64, 32, 16])
-x = torch.randn([1, 3, 64, 64])
-print(hr.forward(x)[2].shape)
+if __name__ == "__main__":
+    hr = HighResolutionNet([3, 2, 1], [64, 32, 16])
+    x = torch.randn([1, 3, 64, 64])
+    print(hr.forward(x)[2].shape)
 
    # def forward(self, x):
     #     input = x

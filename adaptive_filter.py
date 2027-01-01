@@ -79,9 +79,9 @@ def findGrad(image):
 def findGradients(image):
     gr_im = grayscaleConverter(image)
     h, w = gr_im.shape
-    output = np.zeros([h-3, w-3])
-    for i in range(h-3):
-        for j in range(w-3):
+    output = np.zeros([h-2, w-2]) # a 3x3 window has h-2 places, not h-3
+    for i in range(h-2):
+        for j in range(w-2):
             current = gr_im[i:i+3, j:j+3]
             G = findGrad(current)
             filter = box_filter if G < 20 else sharp_filter
