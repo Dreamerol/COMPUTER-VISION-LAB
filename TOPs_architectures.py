@@ -27,7 +27,7 @@ class ModelOne(nn.Module):
 
 model = ModelOne()
 x = torch.randn([1, 3, 64, 64])
-flops, params = profile(model, inputs=x)
+flops, params = profile(model, inputs=(x,))
 flops /= 1e12
 print(flops)
 
@@ -50,7 +50,7 @@ class ModelTwo(nn.Module):
 
 model = ModelTwo()
 x = torch.randn([1, 3, 64, 64])
-flops, params = profile(model, inputs=x)
+flops, params = profile(model, inputs=(x,))
 flops /= 1e12
 print(flops)
 
@@ -73,7 +73,7 @@ class ModelThree(nn.Module):
 
 model = ModelThree()
 x = torch.randn([1, 3, 64, 64])
-flops, params = profile(model, inputs=x)
+flops, params = profile(model, inputs=(x,))
 flops /= 1e12
 print(flops)
 
@@ -97,7 +97,7 @@ class ModelFour(nn.Module):
 
 model = ModelFour()
 x = torch.randn([1, 3, 64, 64])
-flops, params = profile(model, inputs=x)
+flops, params = profile(model, inputs=(x,))
 flops /= 1e12
 print(flops)
 
@@ -122,9 +122,9 @@ the size of the kernel is directly proportional to the TOPs
 '''
 
 # we can write a sript -> we pass the .pt model path and the scripts calculates the TOPs
-if __name__ == '__main__':
+if __name__ == '__main__' and len(sys.argv) > 1:
     model_path = sys.argv[1]
     model = torch.load(model_path, weights_only=False)
-    flops, params = profile(model, inputs=x)
+    flops, params = profile(model, inputs=(x,))
     flops /= 1e12
     print(flops)

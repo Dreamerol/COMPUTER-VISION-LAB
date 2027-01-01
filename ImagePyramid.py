@@ -2,6 +2,7 @@
 # KEEPING THE ESSENTIAL INFORMATION USING KERNELS
 import numpy as np
 import matplotlib.pyplot as plt
+import os
 '''
  Image pyramids are used for multiresolutional images -  we get with full/half/quarter.... it is
  like a pyramid size, size/2 .. the idea is to capture fine details, but also see the whole picture
@@ -34,21 +35,22 @@ def applyKernel(image, kernel):
     # here (1,1) ... means add 1 row and 1 column to the first dimension... then  to the secon done
     imagePad = np.pad(image, ((1, 1), (1, 1), (0, 0)), constant_values=0)
     h, w, c = imagePad.shape
-    final_image = np.zeros([h, w, c])
+    final_image = np.zeros([h-2, w-2, c]) # without the added rows and columns
     for i in range(0, h-2):
-        for j in range(1, w-2):
-            final_image[i-1][j-1] = np.sum(imagePad[i: i+3, j: j+3]*kernel, axis=(0, 1))
+        for j in range(0, w-2):
+            # kernel[:, :, None] - the same kernel for each of the channels
+            final_image[i][j] = np.sum(imagePad[i: i+3, j: j+3]*kernel[:, :, None], axis=(0, 1))
     return final_image
 
 def imagePyramid(image, kernel):
     h, w, c = image.shape
-    if h == 64 and w == 64:
+    if h <= 64 or w <= 64:
         return image
 
     imageK = applyKernel(image, kernel)
     new_one = np.zeros([h//2, w//2, c])
-    for i in range(1, h , 2):
-        for j in range(1, w, 2):
+    for i in range(1, h//2*2, 2):
+        for j in range(1, w//2*2, 2):
             new_one[(i-1)//2][(j-1)//2] = imageK[i][j]
 
     # if we want to take the even rows/columns -> on position [2][2] = [4][4]th pixel value
@@ -59,12 +61,19 @@ def imagePyramid(image, kernel):
     return imagePyramid(new_one, kernel)
     # return new_one
     
-image = plt.imread("image.png")
-image = image[:256, :256, :3]
+if __name__ == "__main__":
+    # your own picture, or an example with squares if there is no image.png
+    if os.path.exists("image.png"):
+        image = plt.imread("image.png")[:256, :256, :3]
+    else:
+        image = np.zeros([256, 256, 3])
+        image[64:192, 64:192] = [1, 0.8, 0.2]
+        image[112:144, 112:144] = [0.1, 0.3, 0.9]
 
-plt.imshow(image)
-# print(imagePyramid(image, Gaussian_filter))
-
-import torch
-model = torch.load("model.pt", weights_only=False)
-print(model)
+    small = imagePyramid(image, Gaussian_filter)
+    print(image.shape, "->", small.shape)
+    plt.subplot(1, 2, 1)
+    plt.imshow(image)
+    plt.subplot(1, 2, 2)
+    plt.imshow(small)
+    plt.show()

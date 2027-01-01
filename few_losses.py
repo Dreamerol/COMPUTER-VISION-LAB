@@ -2,17 +2,20 @@ import torch
 import numpy as np
 import torch.nn as nn
 
-Sy = [[-1, 0 ,1], [-2, 0 , 2], [-1, 0 ,1]]
-Sx = [[-1, -2, -1], [0, 0, 0], [1, 2, 1]]
+Sy = torch.tensor([[-1., 0, 1], [-2, 0, 2], [-1, 0, 1]])
+Sx = torch.tensor([[-1., -2, -1], [0, 0, 0], [1, 2, 1]])
+
+def brightness(im): # from 3 x H x W to H x W
+    return 0.299*im[0, :, :] + 0.587*im[1, :, :] + 0.114*im[2, :, :]
 
 def applyFilter(Sx, Sy, image):
     gradient_X = torch.zeros(image.shape)
     gradient_Y = torch.zeros(image.shape)
 
-    for i in range(len(image)-3):
-        for j in range(len(image[0])-3):
-            gradient_X[i][j] = image[i:i+2, j:j+2]*Sx        
-            gradient_Y[i][j] = image[i:i+2, j:j+2]*Sy    
+    for i in range(len(image)-2):
+        for j in range(len(image[0])-2):
+            gradient_X[i][j] = torch.sum(image[i:i+3, j:j+3]*Sx)
+            gradient_Y[i][j] = torch.sum(image[i:i+3, j:j+3]*Sy)
     return gradient_X, gradient_Y
 
 def SSIM(old_im, new_im): # structural similarity index measure - it gives us the similarity score of
@@ -24,22 +27,22 @@ def SSIM(old_im, new_im): # structural similarity index measure - it gives us th
     to be similar the loss would be minimal 
     '''
 
-    brigtness_old = 0.299*old_im[0, :, :] + 0.587*old_im[1, :, :] + 0.114*old_im[2, :, :]
-    brigtness_new = 0.299*new_im[0, :, :] + 0.587*new_im[1, :, :] + 0.114*new_im[2, :, :]
+    brigtness_old = brightness(old_im)
+    brigtness_new = brightness(new_im)
     m_old = torch.mean(brigtness_old)
     m_new = torch.mean(brigtness_new)
 
-    dev_old = torch.sum((brigtness_old - m_old)**2)
-    dev_new = torch.sum((brigtness_new - m_new)**2)
+    dev_old = torch.mean((brigtness_old - m_old)**2)
+    dev_new = torch.mean((brigtness_new - m_new)**2)
 
-    dev_old_new = torch.sum((brigtness_old - m_old)*(brigtness_new - m_new))
+    dev_old_new = torch.mean((brigtness_old - m_old)*(brigtness_new - m_new))
     c1 = c2 = 3
-    SSIM = (2*m_old*m_new +c1)/(m_old**2 + m_new**2 + c1)*(2*dev_old_new +c2)/(dev_old**2 + dev_new**2 + c1)
+    SSIM = (2*m_old*m_new +c1)/(m_old**2 + m_new**2 + c1)*(2*dev_old_new +c2)/(dev_old + dev_new + c2) # dev is already squared - it is the variance
     return SSIM
 
 def EdgeLoss(im_predicted, im_real):
-    Gx_real, Gy_real = applyFilter(Sx, Sy, im_real)
-    Gx_pred, Gy_pred = applyFilter(Sx, Sy, im_predicted)
+    Gx_real, Gy_real = applyFilter(Sx, Sy, brightness(im_real))
+    Gx_pred, Gy_pred = applyFilter(Sx, Sy, brightness(im_predicted))
     return torch.sum(torch.abs((Gx_real - Gx_pred))) + torch.sum(torch.abs((Gy_real - Gy_pred))) 
 '''
 We can train on multiple losses  -> the computation Pytorch graph just combines the few branches responsible
@@ -50,9 +53,20 @@ the derivatives
 def Loss(l1,l2,l3,x,y):
     mse = torch.nn.MSELoss()
     loss_mse = mse(x, y)
-    return l1*loss_mse()+ l2*EdgeLoss(x,y) + l3*SSIM(x, y)
+    return l1*loss_mse + l2*EdgeLoss(x,y) + l3*(1 - SSIM(x, y)) # similar images -> small loss
 
-optimizer =  nn.ADAM()
-loss = Loss()
-loss.backward()
-optimizer.step()
+if __name__ == "__main__":
+    # an example: we change a random picture until it looks like the real one
+    torch.manual_seed(0)
+    real = 255*torch.rand([3, 16, 16])
+    predicted = (255*torch.rand([3, 16, 16])).requires_grad_()
+
+    optimizer = torch.optim.Adam([predicted], lr=5)
+    for step in range(30):
+        optimizer.zero_grad()
+        loss = Loss(1, 0.01, 10, predicted, real)
+        loss.backward()
+        optimizer.step()
+        if step % 10 == 0:
+            print(step, loss.item())
+    print("last", loss.item())

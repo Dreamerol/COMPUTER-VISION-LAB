@@ -78,8 +78,7 @@ output_data = torch.tensor([[3.0], [5.0], [7.0]])
 model_one = nn.Sequential(
     nn.Linear(1, 3),
     nn.ReLU(),
-    nn.Linear(3, 1),
-    nn.ReLU()
+    nn.Linear(3, 1) # no ReLU at the end, otherwise the output can stay zero and the model stops learning
 )
 
 predicted = model_one(input_data)
@@ -105,7 +104,7 @@ for epoch in range(100):
         # print(loss.item())
         training_loss += loss.item()
 
-print(training_loss/len(input_data)*100)
+print(training_loss/(len(input_data)*100))
 
 # Torch metrics
 # metric = torchmetrics.Accuracy(task="multiclass", num_classes=3)
@@ -138,14 +137,14 @@ class Net(nn.Module):
         return output
 
 
-# Implementing Residual Net with Pytorch H(x) = F(x) - x -> prevents vanishing gradients
+# Implementing Residual Net with Pytorch H(x) = F(x) + x -> prevents vanishing gradients
 
 class ResNet(nn.Module):
     def __init__(self):
         # we inherit form the base class
         super().__init__()
         self.fc1 = nn.Linear(5, 3)
-        self.fc2 = nn.BatchNorm1d(6)
+        self.fc2 = nn.BatchNorm1d(3)
         self.fc3 = nn.Linear(3, 5)
         self.fc4 = nn.ReLU()
 
@@ -164,47 +163,42 @@ def linear(x,w, b):
     return x @ w + b
 
 def ReLU(x):
-    if x < 0:
-        return 0
-    else:
-        return x
+    return np.maximum(0, x) # for each of the elements
 
 
-x =[1,2 ,3]
-y = [1, 4, 9]
+x = np.array([[1.0, 2.0, 3.0]])
+y = np.array([[1.0, 4.0, 9.0]])
 
-def ResNetMiniForward():
+def ResNetMiniWeights():
     w1 = np.random.randn(3, 5)
-    b1 = np.random.randn(5, 1)
-    out = linear(x, w1,  b1)
-    
-    w2 = np.random.randn(5, 3)
-    b2 = np.random.randn(3, 1)
-    out1 = (linear(out, w2, b2))
-    out_final = ReLU(out1)
-    return (out, out_final, w1,w2,b1,b2)
+    b1 = np.random.randn(1, 5)
 
-def ResNetMiniBackward(real_output):
-    hidden, predicted, w1,w2,b1,b2 = ResNetMiniForward()
-    dy = 2*(predicted - real_output)
-    
-    db2 = np.sum(dy,axis=1)
+    w2 = np.random.randn(5, 3)
+    b2 = np.random.randn(1, 3)
+    return w1, w2, b1, b2
+
+def ResNetMiniForward(x, weights):
+    w1, w2, b1, b2 = weights
+    hidden = linear(x, w1, b1)
+    out_final = ReLU(linear(hidden, w2, b2) + x) # + x is the residual connection
+    return hidden, out_final
+
+def ResNetMiniBackward(x, real_output, weights):
+    w1, w2, b1, b2 = weights
+    hidden, predicted = ResNetMiniForward(x, weights)
+    dy = 2*(predicted - real_output)*(predicted > 0) # the derivative of ReLU is 0 or 1
+
+    db2 = np.sum(dy, axis=0, keepdims=True)
     dw2 = hidden.T @ dy
 
-    # db1 = dy @ dw2.T
-    db1 = np.sum(dy * dw2.T,axis=1)
-    dw1 = dx.T @ dy @ dw2.T 
+    dhidden = dy @ w2.T
+    db1 = np.sum(dhidden, axis=0, keepdims=True)
+    dw1 = x.T @ dhidden
 
-    dx = dy @ w2.T @ w1.T + dy # G'.(F' + id) -> G'.F' + G'   
+    dx = dhidden @ w1.T + dy # G'.(F' + id) -> G'.F' + G'
     # G'.(F'(x) + x') -> G'.(F' + 1)....
+    return dw1, dw2, db1, db2, dx
 
-    w1 = np.random.randn(3, 5)
-    b1 = np.random.randn(5, 1)
-    out = linear(x, w1,  b1)
-    
-    w2 = np.random.randn(5, 3)
-    b2 = np.random.randn(3, 1)
-    out1 = (linear(out, w2, b2))
-
-    return ReLU(out1)
-
+def ResNetMiniStep(x, real_output, weights, learning_rate=0.001):
+    gradients = ResNetMiniBackward(x, real_output, weights)
+    return [w - learning_rate*g for w, g in zip(weights, gradients)] # dx is not a weight, zip leaves it out
